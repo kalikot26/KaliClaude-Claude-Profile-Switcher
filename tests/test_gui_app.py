@@ -248,6 +248,21 @@ class GuiContractTests(unittest.TestCase):
         self.assertEqual("Local Code Cards Synced", info.call_args.args[0])
         self.assertIn("3 added, 2 updated, 5 skipped, 0 failed", info.call_args.args[1])
 
+    def test_sync_skipped_profile_leads_status_and_dialog(self):
+        app = self.make_app()
+        app._set_status = Mock()
+        report = SyncReport(
+            True, skipped=4, folders=2, profiles_skipped=1, not_synced=("Main (no verified account/org folder)",),
+            message="1 profile NOT synced: Main (no verified account/org folder)",
+        )
+        with patch.object(app_module.messagebox, "showwarning") as warning:
+            app._handle_result("sync_done", report)
+        self.assertEqual("History Sync Needs Attention", warning.call_args.args[0])
+        visible = warning.call_args.args[1]
+        self.assertTrue(visible.startswith("1 profile NOT synced: Main (no verified account/org folder)"), visible)
+        self.assertEqual(1, visible.count("NOT synced"))
+        self.assertIn("1 profile NOT synced: Main", app._set_status.call_args.args[0])
+
     def test_sync_dialog_bounds_issues_without_changing_full_report(self):
         app = self.make_app()
         message = "\n".join(

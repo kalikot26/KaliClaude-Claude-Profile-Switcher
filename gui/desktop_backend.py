@@ -123,6 +123,15 @@ class SyncReport:
     profiles_skipped: int = 0
     backup: Optional[BackupRef] = None
     leases: int = 0
+    not_synced: tuple[str, ...] = ()  # "name (reason)" per profile left out entirely
+
+    @property
+    def headline(self) -> str:
+        """Plain warning for skipped profiles; also the message's first line."""
+        if not self.not_synced:
+            return ""
+        count = len(self.not_synced)
+        return f"{count} profile{'s' if count != 1 else ''} NOT synced: {'; '.join(self.not_synced)}"
 
 
 @dataclass(frozen=True)
@@ -1231,13 +1240,16 @@ class DesktopBackend:
                         if folder.is_dir():
                             self._history_uuid(folder.name)
                             organizations.append(self._contained_path(root, CC_SESSION_ROOT, account, folder.name))
-                if len(organizations) != 1:
+                if not organizations:
                     raise SnapshotValidationError(
-                        "no single verified account/org folder; open Code in this profile and verify its identity"
+                        "no verified account/org folder; open Code in this profile and verify its identity"
                     )
-                targets[organizations[0]] = (root, account)
+                # One login can belong to several orgs (e.g. Team and personal);
+                # each org folder is its own sync target, so cards flow between them too.
+                for organization in organizations:
+                    targets[organization] = (root, account)
             except (OSError, ValueError, TypeError, DesktopBackendError) as error:
-                issues.append(f"{name}: {error}")
+                issues.append(f"{name} ({error})")
         return targets, issues
 
     def _history_json_files(self, folder: Path) -> dict[str, Path]:
@@ -1329,8 +1341,9 @@ class DesktopBackend:
         return warning
 
     def _sync_histories_local(self) -> SyncReport:
-        targets, issues = self._managed_history_targets()
-        profiles_skipped = len(issues)
+        targets, not_synced = self._managed_history_targets()
+        report_headline = SyncReport(True, not_synced=tuple(not_synced)).headline
+        issues = [report_headline] if report_headline else []
         added = updated = skipped = failed = conflicts = 0
         backup: Optional[Path] = None
         backup_index: dict[str, dict[str, str]] = {}
@@ -1447,9 +1460,9 @@ class DesktopBackend:
             issues.append("No eligible Code folders. Save a login and open Code in each profile first.")
         return SyncReport(
             ok=failed == 0, added=added, updated=updated, skipped=skipped,
-            failed=failed, conflicts=conflicts, folders=len(targets), profiles_skipped=profiles_skipped,
+            failed=failed, conflicts=conflicts, folders=len(targets), profiles_skipped=len(not_synced),
             backup=BackupRef(backup) if backup is not None else None,
-            message="\n".join(issues), leases=leases,
+            message="\n".join(issues), leases=leases, not_synced=tuple(not_synced),
         )
 
     def _carry_worktree_leases(
@@ -1469,7 +1482,11 @@ class DesktopBackend:
         carried = failed = 0
         issues: list[str] = []
         clones = []
+        # The registry is per root; a multi-org root reads chats from all its org folders.
+        folders_by_root: dict[Path, list[Path]] = {}
         for folder, (root, _account) in targets.items():
+            folders_by_root.setdefault(root, []).append(folder)
+        for root, folders in folders_by_root.items():
             try:
                 path = self._contained_path(root, WORKTREE_REGISTRY)
                 if not path.is_file():
@@ -1479,10 +1496,11 @@ class DesktopBackend:
                 if not isinstance(registry, dict) or not isinstance(registry.get("worktrees"), dict):
                     raise ValueError("unexpected registry shape")
                 chats = {}
-                for card_path in self._history_json_files(folder).values():
-                    card = json.loads(card_path.read_bytes())
-                    if isinstance(card, dict) and all(isinstance(card.get(key), str) for key in ("sessionId", "cwd", "branch")):
-                        chats[card["sessionId"]] = (_windows_path_key(card["cwd"]), card["branch"])
+                for folder in folders:
+                    for card_path in self._history_json_files(folder).values():
+                        card = json.loads(card_path.read_bytes())
+                        if isinstance(card, dict) and all(isinstance(card.get(key), str) for key in ("sessionId", "cwd", "branch")):
+                            chats[card["sessionId"]] = (_windows_path_key(card["cwd"]), card["branch"])
             except (OSError, UnicodeError, ValueError, DesktopBackendError) as error:
                 failed += 1
                 issues.append(f"{root.name}/{WORKTREE_REGISTRY}: unreadable ({type(error).__name__})")
