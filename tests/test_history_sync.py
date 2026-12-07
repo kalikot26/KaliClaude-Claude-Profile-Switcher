@@ -355,6 +355,16 @@ class HistorySyncTests(unittest.TestCase):
         entry = saved[beta_registry.relative_to(self.backend.desktop_data_dir).as_posix()]
         self.assertEqual(_sha256(beta_before), entry["sha256"])
 
+    def test_two_org_profile_writes_its_worktree_registry_once(self):
+        truth, unrelated, _alpha_registry, beta_registry = self.stale_lease_fixture()
+        (self.beta.parent / ORG_A).mkdir()  # second org under beta's login, same root and registry
+
+        report = self.backend.sync_histories()
+
+        self.assertTrue(report.ok, report.message)
+        self.assertEqual((3, 1), (report.folders, report.leases))
+        self.assertEqual({"wt1": truth, "keep": unrelated}, json.loads(beta_registry.read_bytes())["worktrees"])
+
     def test_missing_worktree_lease_is_left_for_desktop(self):
         _truth, _unrelated, _alpha_registry, beta_registry = self.stale_lease_fixture()
         beta_registry.write_text(json.dumps({"schemaVersion": 2, "worktrees": {}}))
@@ -496,14 +506,36 @@ class HistorySyncTests(unittest.TestCase):
         self.assertEqual(before, {name: after[name] for name in before})
         self.assertFalse((self.beta / OTHER).exists())
 
-    def test_missing_ambiguous_or_mismatched_identity_is_actionable_and_skipped(self):
-        self.card(self.alpha)
-        extra = self.beta.parent / ORG_A
-        extra.mkdir()
+    def test_one_account_with_two_orgs_syncs_both_org_folders(self):
+        # A Team org and a personal org under one login (one profile root).
+        personal = self.beta.parent / ORG_A
+        personal.mkdir()
+        team_only = self.card(self.beta, OTHER, activity="2026-09-11T04:00:00Z", title="team")
+        stale = self.card(self.beta, activity="2026-09-11T04:00:00Z", title="stale")
+        newest = self.card(personal, activity="2026-09-11T06:00:00Z", title="newest")
         report = self.backend.sync_histories()
-        self.assertEqual((0, 1), (report.added, report.profiles_skipped))
-        self.assertIn("no single verified account/org", report.message)
-        extra.rmdir()
+        self.assertTrue(report.ok, report.message)
+        self.assertEqual((3, 0, ()), (report.folders, report.profiles_skipped, report.not_synced))
+        self.assertEqual("", report.headline)
+        for folder in (self.alpha, self.beta, personal):
+            self.assertEqual(newest.read_bytes(), (folder / CARD).read_bytes(), folder)
+            self.assertEqual(team_only.read_bytes(), (folder / OTHER).read_bytes(), folder)
+        self.assertEqual("newest", json.loads(stale.read_bytes())["title"])
+        self.assertEqual((3, 1), (report.added, report.updated))
+
+    def test_skipped_profile_is_named_at_the_top_of_the_report(self):
+        self.card(self.alpha)
+        self.card(self.alpha, OTHER, isArchived=True)
+        self.card(self.beta, OTHER, isArchived=True)
+        self.beta.rename(self.home / "parked")  # account folder left with zero orgs
+        report = self.backend.sync_histories()
+        self.assertEqual((0, 1, 1), (report.added, report.profiles_skipped, report.folders))
+        headline = "1 profile NOT synced: beta (no verified account/org folder; open Code in this profile and verify its identity)"
+        self.assertEqual(headline, report.headline)
+        self.assertEqual(headline, report.message.splitlines()[0])
+
+    def test_missing_or_mismatched_identity_is_actionable_and_skipped(self):
+        self.card(self.alpha)
         config = self.beta.parents[2] / "config.json"
         for value in ({}, {"lastKnownAccountUuid": "../escape"}, {"lastKnownAccountUuid": ACCOUNT_A}):
             config.write_text(json.dumps(value))

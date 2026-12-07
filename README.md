@@ -24,7 +24,9 @@ credentials.
 - **Pair CLI** attaches a Claude Code CLI login to a profile, and the **CLI pool**
   keeps several CLI accounts signed in at once with usage-limit failover.
 - **Sync History** shares local Claude Code `local_*.json` cards across saved
-  accounts, only into each profile's own verified account/org directory.
+  accounts, only into each profile's own verified account/org directories.
+  A login that belongs to several orgs (for example a Team org and a personal
+  org) syncs every org folder, so cards also flow between that profile's orgs.
   Missing cards are added from the winning copy. Embedded `lastActivityAt`
   determines newer copies. An archived copy wins at equal activity, so a card
   only becomes unarchived if the conversation was resumed later. Sync preserves
@@ -34,8 +36,10 @@ credentials.
   Logins, the default root, cloud chats, groups and agent-mode state stay separate.
   Conversation JSONL files are never read or changed. No sessions are stopped;
   restart affected Claude windows yourself to load added cards, or close a profile
-  and sync again to apply its skipped updates. Ambiguous/missing account/org
-  folders are reported for verification rather than created from log text.
+  and sync again to apply its skipped updates. Missing or mismatched account/org
+  folders are reported for verification rather than created from log text, and
+  any profile left out of a sync is named at the top of the result
+  ("1 profile NOT synced: name (reason)").
 
 ## Requirements and setup
 

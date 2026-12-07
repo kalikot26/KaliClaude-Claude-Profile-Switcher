@@ -1610,9 +1610,11 @@ class App:
             )
             if data.leases:
                 summary += f" {data.leases} worktree lease{'s' if data.leases != 1 else ''} carried."
-            self._set_status(f"Local Code card sync: {summary}")
+            # A skipped profile leads, so "0 added" can never read as a clean sync.
+            lead = f"{data.headline}\n\n" if data.headline else ""
+            self._set_status(f"Local Code card sync: {data.headline + ' | ' if data.headline else ''}{summary}")
             details = (
-                f"{summary}\n{data.folders} verified profile folders; "
+                f"{lead}{summary}\n{data.folders} verified profile folders; "
                 f"{data.profiles_skipped} profiles skipped; {data.conflicts} conflicting cards.\n\n"
                 "Skipped copies include unchanged cards, conflicts and updates in running profiles.\n"
                 "Logins remain separate. Cloud chats, groups and agent-mode state are excluded.\n"
@@ -1621,8 +1623,10 @@ class App:
             )
             if data.backup:
                 details += f"\n\nCard backup: {data.backup.path}"
-            if data.message:
-                issues = data.message.splitlines()
+            issues = data.message.splitlines()
+            if data.headline and issues[:1] == [data.headline]:
+                issues = issues[1:]  # already shown at the top
+            if issues:
                 visible = []
                 for issue in issues[:5]:
                     label, separator, reason = issue.partition(": ")
