@@ -31,7 +31,8 @@ credentials.
   determines newer copies. An archived copy wins at equal activity, so a card
   only becomes unarchived if the conversation was resumed later. Sync preserves
   conflicting copies for review when any activity is unknown or the top-ranked
-  copies still differ. Existing cards in running profiles are skipped.
+  copies still differ; when only the top-ranked copies differ, profiles holding a
+  missing, older or unarchived copy still receive one of them. Existing cards in running profiles are skipped.
   Verified card-only backups precede writes; missing files never cause deletion.
   Logins, the default root, cloud chats, groups and agent-mode state stay separate.
   Conversation JSONL files are never read or changed. No sessions are stopped;

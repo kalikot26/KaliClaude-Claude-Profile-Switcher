@@ -129,6 +129,26 @@ class HistorySyncTests(unittest.TestCase):
                 self.assertEqual((0, 0, 2, 1), (report.added, report.updated, report.skipped, report.conflicts))
                 self.assertEqual(before, (a.read_bytes(), b.read_bytes()))
 
+    def test_equal_ranked_conflict_still_fills_folders_behind_it(self):
+        # beta's second org stands in for a third folder that is missing, older or unarchived.
+        third = self.beta.parent / ORG_A
+        third.mkdir()
+        for behind in (None, {"activity": "2026-09-11T04:00:00Z"}, {"isArchived": False}):
+            with self.subTest(behind=behind):
+                a = self.card(self.alpha, title="A", isArchived=True)
+                b = self.card(self.beta, title="B", isArchived=True)
+                if behind is None:
+                    (third / CARD).unlink(missing_ok=True)
+                else:
+                    self.card(third, title="old", **behind)
+                before = (a.read_bytes(), b.read_bytes())
+                report = self.backend.sync_histories()
+                self.assertTrue(report.ok, report.message)
+                self.assertEqual(1, report.conflicts)
+                self.assertEqual(1, report.added + report.updated)
+                self.assertEqual(before, (a.read_bytes(), b.read_bytes()))
+                self.assertEqual(a.read_bytes(), (third / CARD).read_bytes())
+
     def test_identical_missing_activity_can_copy_without_guessing_a_winner(self):
         a = self.card(self.alpha, activity=None)
         report = self.backend.sync_histories()
