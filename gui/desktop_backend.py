@@ -1404,6 +1404,7 @@ class DesktopBackend:
                 skipped += len(targets)
                 continue
             source, data, card = copies[0]
+            preserved: set[Path] = set()
             if any(not self._history_card_matches(value, card) for _path, _data, value in copies):
                 keys = [(self._history_activity(value), value.get("isArchived") is True)
                         for _path, _data, value in copies]
@@ -1414,14 +1415,21 @@ class DesktopBackend:
                     winner = [copy for copy, key in zip(copies, keys) if key == best_key]
                 if not winner or any(copy[2] != winner[0][2] for copy in winner):
                     conflicts += 1
-                    skipped += len(targets)
                     issues.append(f"{name}: archive/freshness conflict; copies preserved for manual review")
-                    continue
+                    if not winner:
+                        skipped += len(targets)
+                        continue
+                    # Equal-ranked copies differ only in fields outside the ranking. Keep each
+                    # of them, but folders behind them (missing, older, or not archived)
+                    # still get the latest state.
+                    # ponytail: the first equal-ranked copy wins for those folders; rank
+                    # more fields if that pick ever matters.
+                    preserved = {path.parent for path, _data, _value in winner}
                 source, data, card = winner[0]
             existing = {path.parent: (raw, value) for path, raw, value in copies}
             for folder, (root, account) in targets.items():
                 previous, value = existing.get(folder, (None, None))
-                if self._history_card_matches(value, card):
+                if folder in preserved or self._history_card_matches(value, card):
                     skipped += 1
                     continue
                 try:
